@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+rapport_*.html
+historique_offres.db
+backup/
+.DS_Store
