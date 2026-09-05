@@ -1,23 +1,26 @@
 """
 ╔══════════════════════════════════════════════════════════════════════╗
-║     SYSTÈME MULTI-AGENTS — VEILLE EMPLOI DATA SCIENCE  v2.0         ║
-║     Améliorations vs v1 :                                            ║
-║       ✅ Requêtes dynamiques (année auto)                            ║
-║       ✅ Déduplication par URL                                       ║
-║       ✅ Mémoire historique SQLite (évite les doublons inter-runs)   ║
-║       ✅ HTML généré par Jinja2 (supprime 1 appel LLM)              ║
-║       ✅ Prompt anti-hallucination (N/A si info absente)             ║
+║     SYSTÈME MULTI-AGENTS — VEILLE EMPLOI DATA SCIENCE  v3.0         ║
+║     Corrections v3 :                                                 ║
+║       ✅ Prompt rédacteur non contradictoire                         ║
+║       ✅ Nettoyage JSON robuste (gère ```json)                       ║
+║       ✅ CHUNK = 5 (évite troncature LLM)                           ║
+║       ✅ max_tokens = 4000 pour le rédacteur                        ║
+║       ✅ asyncio.get_running_loop() (Python 3.10+)                  ║
+║       ✅ Score métier Python déterministe                            ║
+║       ✅ SQLite enrichi (entreprise, contrat, localisation, skills)  ║
+║       ✅ Filtre profils LinkedIn (/in/ /profile/)                    ║
 ╚══════════════════════════════════════════════════════════════════════╝
 
-Architecture v2 :
-  Tavily → Dédup URL → Agent Analyste (LLM) → Agent Rédacteur (LLM)
-         → Jinja2 HTML → Gmail SMTP
+Architecture v3 :
+  Tavily (parallel) → Dédup URL+SQLite → Analyste LLM → Score Python
+  → Rédacteur LLM (synthèse uniquement) → Jinja2 HTML → Gmail SMTP
 
 Pré-requis :
   pip install -r requirements.txt
 
 Variables .env :
-  GROQ_API_KEY, TAVILY_API_KEY, GMAIL_USER, GMAIL_TO, GMAIL_APP_PASSWORD
+  GROQ_API_KEY, TAVILY_API_KEY, GMAIL_USER, GMAIL_TO , GMAIL_APP_PASSWORD
 """
 
 import os
@@ -47,39 +50,49 @@ groq_client = AsyncOpenAI(
     base_url="https://api.groq.com/openai/v1",
     api_key=GROQ_API_KEY
 )
-MODEL = "llama-3.3-70b-versatile"   # principal
-MODEL_FALLBACK = "llama-3.1-8b-instant"  # secours si rate limit
 
-# ── Année dynamique — FIX #3 ──────────────────────────────────────────
+MODEL          = "openai/gpt-oss-120b"   # principal
+MODEL_FALLBACK = "openai/gpt-oss-20b"      # secours si rate limit
+
+# ── Année dynamique ───────────────────────────────────────────────────
 ANNEE = datetime.now().year
 
 SEARCH_QUERIES = [
-    f"CDI data scientist Paris Île-de-France junior {ANNEE}",
-    f"CDI data scientist France {ANNEE}",
+    #f"CDI data scientist Paris Île-de-France junior {ANNEE}",
+    #f"CDI data scientist France {ANNEE}",
     f"alternance data analyst France master 2 {ANNEE}",
+    f"apprenti data analyst France master 2 {ANNEE}",
+    f"apprenti data scientist France master 2 {ANNEE}",
     f"alternance data scientist France master 2 {ANNEE}",
-    f"chargé études statistiques CDI Paris {ANNEE}",
-    f"chargé études statistiques CDI France {ANNEE}",
-    f"data engineer junior offre emploi IDF {ANNEE}",
+    f"alternance Business analyst France master 2 {ANNEE}",
+    f"apprenti Business analyst France master 2 {ANNEE}",
+    #f"chargé études statistiques CDI Paris {ANNEE}",
+   # f"chargé études statistiques CDI France {ANNEE}",
+    #f"data engineer junior offre emploi IDF {ANNEE}",
     f"alternance data science master 2 France {ANNEE}",
-    f"CDI NLP machine learning Paris junior {ANNEE}",
+    f"apprenti data science master 2 France {ANNEE}",
+   # f"CDI NLP machine learning Paris junior {ANNEE}",
 ]
 
 DB_PATH = "historique_offres.db"
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  MÉMOIRE HISTORIQUE SQLite — FIX #5
+#  MÉMOIRE HISTORIQUE SQLite — enrichie v3
 # ══════════════════════════════════════════════════════════════════════
 
 def init_db():
-    """Crée la table si elle n'existe pas encore."""
+    """Crée la table enrichie si elle n'existe pas encore."""
     conn = sqlite3.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS offres_vues (
-            url           TEXT PRIMARY KEY,
-            titre         TEXT,
-            date_detection TEXT
+            url             TEXT PRIMARY KEY,
+            titre           TEXT,
+            entreprise      TEXT,
+            contrat         TEXT,
+            localisation    TEXT,
+            competences     TEXT,
+            date_detection  TEXT
         )
     """)
     conn.commit()
@@ -87,6 +100,7 @@ def init_db():
 
 
 def is_nouvelle_offre(url: str) -> bool:
+    """Retourne True si l'URL n'a pas été vue dans les 30 derniers jours."""
     conn = sqlite3.connect(DB_PATH)
     row = conn.execute(
         "SELECT 1 FROM offres_vues WHERE url = ? AND date_detection >= date('now', '-30 days')",
@@ -96,15 +110,59 @@ def is_nouvelle_offre(url: str) -> bool:
     return row is None
 
 
-def marquer_vue(url: str, titre: str):
-    """Enregistre l'URL comme vue aujourd'hui."""
+def marquer_vue(url: str, offre: dict):
+    """Enregistre l'offre complète dans l'historique SQLite."""
     conn = sqlite3.connect(DB_PATH)
     conn.execute(
-        "INSERT OR IGNORE INTO offres_vues (url, titre, date_detection) VALUES (?, ?, ?)",
-        (url, titre, datetime.now().strftime("%Y-%m-%d"))
+        """INSERT OR IGNORE INTO offres_vues
+           (url, titre, entreprise, contrat, localisation, competences, date_detection)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (
+            url,
+            offre.get("titre", ""),
+            offre.get("entreprise", ""),
+            offre.get("contrat", ""),
+            offre.get("localisation", ""),
+            json.dumps(offre.get("competences", []), ensure_ascii=False),
+            datetime.now().strftime("%Y-%m-%d")
+        )
     )
     conn.commit()
     conn.close()
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  SCORE MÉTIER PYTHON — déterministe, remplace le tri LLM
+# ══════════════════════════════════════════════════════════════════════
+
+def scorer_offre(offre: dict) -> int:
+    """
+    Score déterministe basé sur les critères métier.
+    Plus le score est élevé, plus l'offre est pertinente.
+    """
+    score = 0
+
+    # Type de contrat
+    contrat = offre.get("contrat", "").lower()
+    if contrat == "cdi":        score += 3
+    if contrat == "alternance": score += 2
+    if contrat == "stage":      score += 1
+
+    # Localisation
+    loc = offre.get("localisation", "").lower()
+    if any(x in loc for x in ["paris", "idf", "île-de-france", "ile-de-france"]):
+        score += 2
+
+    # Compétences prioritaires
+    comps = [c.lower() for c in offre.get("competences", [])]
+    prioritaires = [
+        "python", "machine learning", "deep learning",
+        "nlp", "pytorch", "tensorflow", "llm", "generative ai",
+        "data science", "spark", "sql", "data analyst", "bisiness analyst"
+    ]
+    score += sum(1 for c in prioritaires if c in comps)
+
+    return score
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -112,10 +170,7 @@ def marquer_vue(url: str, titre: str):
 # ══════════════════════════════════════════════════════════════════════
 
 def search_jobs(query: str) -> list[dict]:
-    """
-    Recherche les offres via Tavily.
-    Retourne une liste de dicts bruts.
-    """
+    """Recherche les offres via Tavily. Retourne une liste de dicts bruts."""
     print(f"  🔍 {query}")
     client = TavilyClient(api_key=TAVILY_API_KEY)
     try:
@@ -124,9 +179,12 @@ def search_jobs(query: str) -> list[dict]:
             search_depth="advanced",
             max_results=5,
             include_domains=[
-                "linkedin.com", "indeed.fr", "apec.fr",
-                "welcometothejungle.com", "pole-emploi.fr",
-                "cadremploi.fr", "jobteaser.com", "meteojob.com","service-public.fr", "place-emploi-public.gouv.fr"
+                #"linkedin.com/jobs", 
+                #"indeed.fr", "apec.fr",
+                #"welcometothejungle.com", 
+                "pole-emploi.fr",
+                "cadremploi.fr", "jobteaser.com", "meteojob.com",
+                "service-public.fr", "place-emploi-public.gouv.fr"
             ]
         )
         return [
@@ -145,13 +203,10 @@ def search_jobs(query: str) -> list[dict]:
 
 
 def deduplicate(results: list[dict]) -> list[dict]:
-    """
-    FIX #4 — Déduplication par URL dans la même session.
-    FIX #5 — Filtre aussi les URLs déjà vues dans l'historique SQLite.
-    """
-    seen_urls = set()
-    uniques = []
-    doublons_session = 0
+    """Déduplication par URL — session + historique SQLite 30 jours."""
+    seen_urls      = set()
+    uniques        = []
+    doublons_session    = 0
     doublons_historique = 0
 
     for r in results:
@@ -173,10 +228,12 @@ def deduplicate(results: list[dict]) -> list[dict]:
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  LLM HELPER
+#  LLM HELPER — avec fallback automatique
 # ══════════════════════════════════════════════════════════════════════
 
-async def call_llm(system_prompt: str, user_content: str) -> str:
+async def call_llm(system_prompt: str, user_content: str,
+                   max_tokens: int = 2500) -> str:
+    """Appel LLM avec bascule automatique sur le modèle fallback si rate limit."""
     for model in [MODEL, MODEL_FALLBACK]:
         try:
             response = await groq_client.chat.completions.create(
@@ -186,7 +243,7 @@ async def call_llm(system_prompt: str, user_content: str) -> str:
                     {"role": "user",   "content": user_content}
                 ],
                 temperature=0.2,
-                max_tokens=2500,
+                max_tokens=max_tokens,
             )
             if model == MODEL_FALLBACK:
                 print(f"  ⚠️  Fallback sur {MODEL_FALLBACK}")
@@ -196,18 +253,30 @@ async def call_llm(system_prompt: str, user_content: str) -> str:
                 print(f"  ⚠️  Rate limit sur {model} — bascule fallback...")
                 continue
             raise
-    raise Exception("Rate limit atteint sur tous les modèles. Réessaie dans 30 min.")
+    raise Exception("Rate limit atteint sur tous les modèles. Réessaie demain.")
+
+
+def nettoyer_json(raw: str) -> str:
+    """Nettoie les backticks markdown autour du JSON — gère ```json et ```."""
+    raw = raw.strip()
+    if "```" in raw:
+        parties = raw.split("```")
+        # parties[1] contient soit "json\n[...]" soit "[...]"
+        contenu = parties[1]
+        if contenu.startswith("json"):
+            contenu = contenu[4:]
+        raw = contenu.strip()
+    return raw
 
 
 # ══════════════════════════════════════════════════════════════════════
 #  AGENT ANALYSTE (LLM #1)
-#  FIX #2 — Prompt anti-hallucination : N/A si info absente
 # ══════════════════════════════════════════════════════════════════════
 
 async def agent_analyste(resultats: list[dict]) -> list[dict]:
     """
-    Reçoit les résultats bruts Tavily et retourne une liste
-    de dicts structurés. Répond uniquement en JSON.
+    Reçoit les résultats bruts Tavily (max 5 par chunk).
+    Retourne une liste de dicts structurés en JSON.
     """
     if not resultats:
         return []
@@ -229,90 +298,86 @@ FORMAT DE RÉPONSE — retourne UNIQUEMENT ce JSON, rien d'autre :
 ]
 
 RÈGLES STRICTES :
-- Si une information n'est pas clairement mentionnée dans le contenu → écris N/A
+- Si une information n'est pas clairement mentionnée dans le contenu → écris N/A ou pas d'information
 - Ne jamais inventer une entreprise, une localisation ou un contrat
-- Garde UNIQUEMENT les offres qui mentionnent explicitement au moins un de ces mots : Python, NoSQL, Machine Learning, Data Science, Data Analyst, NLP,  Tableau, statistiques, R, Spark, Deep Learning, Data Engineer ,MongoDB,Scikit-learn, TensorFlow, PyTorch, Artificial Intelligence, Airflow,  Github, PostgreSQL, NumPy, TensorFlow, Data Processing, Feature Engineering, PyTorch,  Large Language Models,  Generative AI, FastAPI, Pandas, Matplotlib, Scikit Learn,  HuggingFace, Google Cloud Functions,  Docker
-- Rejette tout ce qui ne mentionne aucun de ces mots-clés techniques, même si le titre semble proche- Ignore les articles de blog, news, listes génériques
-- Maximum 5 offres par réponse, triées par pertinence"""
+- Garde UNIQUEMENT les offres qui mentionnent au moins un de ces mots :
+  Python, SQL, NoSQL, Machine Learning, Data Science, Data Analyst, NLP,
+  statistiques, R, Spark, Deep Learning, Data Engineer, MongoDB,
+  Scikit-learn, TensorFlow, PyTorch, Artificial Intelligence, Airflow,
+  GitHub, PostgreSQL, NumPy, Data Processing, Feature Engineering,
+  Large Language Models, Generative AI, FastAPI, Pandas, Matplotlib,
+  HuggingFace, Docker, MLOps,business analyst 
+- Rejette tout ce qui ne mentionne aucun de ces mots-clés techniques
+- Rejette les articles de blog, news, listes génériques
+- Rejette toute URL contenant "/in/" ou "/profile/" (profils LinkedIn, pas des offres)
+- Garde uniquement les URLs contenant "/jobs/", "/offre", "/emploi", "/job"
+- Maximum 5 offres par réponse"""
 
     user = json.dumps(resultats, ensure_ascii=False, indent=2)
-
-    raw = await call_llm(system, user)
-
-    # Nettoyer les éventuels backticks markdown
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[1]
-    if raw.endswith("```"):
-        raw = raw.rsplit("```", 1)[0]
-    raw = raw.strip()
+    raw  = await call_llm(system, user, max_tokens=2500)
+    raw  = nettoyer_json(raw)
 
     try:
         offres = json.loads(raw)
         if not isinstance(offres, list):
             offres = []
     except json.JSONDecodeError:
-        print("  ⚠️  JSON invalide retourné par l'analyste — offres ignorées pour ce chunk")
+        print("  ⚠️  JSON invalide retourné par l'analyste — chunk ignoré")
         offres = []
 
     return offres
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  AGENT RÉDACTEUR (LLM #2)
+#  AGENT RÉDACTEUR (LLM #2) — synthèse uniquement, pas de tri
 # ══════════════════════════════════════════════════════════════════════
 
 async def agent_redacteur(offres: list[dict], date_str: str) -> dict:
     """
-    Reçoit la liste structurée d'offres et produit :
-    - une synthèse textuelle des tendances
-    - un classement top 8
-    Retourne un dict avec 'top_offres' et 'synthese'.
+    Reçoit la liste triée par score métier.
+    Produit UNIQUEMENT une synthèse textuelle des tendances.
+    Ne modifie pas la liste des offres.
     """
     if not offres:
         return {"top_offres": [], "synthese": "Aucune offre trouvée cette semaine."}
 
     system = """Tu es un consultant RH spécialisé en recrutement data science en France.
-On te donne une liste structurée d'offres d'emploi en JSON.
-Tu dois retourner un JSON avec :
-1. "top_offres" : retourne EXACTEMENT la liste reçue en entrée, sans modification, sans tri, sans suppression. Copie-la telle quelle.
-2. "synthese" : un paragraphe de 3-4 phrases sur les tendances observées (secteurs, compétences demandées, types de contrats).
-FORMAT EXACT — retourne UNIQUEMENT ce JSON :
+On te donne une liste d'offres d'emploi en JSON.
+
+Tu dois retourner ce JSON EXACT :
 {
-  "top_offres": [ ...les 8 meilleurs objets offre tels quels... ],
-  "synthese": "..."
+  "top_offres": COPIE_EXACTE_DE_LA_LISTE_RECUE,
+  "synthese": "3 à 4 phrases factuelles sur les tendances : secteurs qui recrutent, compétences demandées, types de contrats dominants,quel est le site ou il y'a plus d'offre  ."
 }
 
-RÈGLES :
-- Ne modifie pas les champs des offres, sélectionne et trie seulement
-- Favorise les offres avec localisation IDF ou France et contrat CDI/Alternance
-- La synthèse doit être factuelle, pas de formules de politesse"""
+RÈGLES ABSOLUES :
+- "top_offres" doit être la COPIE EXACTE et COMPLÈTE de la liste reçue, sans rien modifier, supprimer ou réordonner
+- Ne jamais tronquer la liste
+- La synthèse est factuelle, pas de formules de politesse
+- Retourne UNIQUEMENT ce JSON, sans texte autour"""
 
-    user = f"Date : {date_str}\n\nOffres à traiter :\n{json.dumps(offres, ensure_ascii=False, indent=2)}"
+    user = f"Date : {date_str}\n\nOffres :\n{json.dumps(offres, ensure_ascii=False, indent=2)}"
 
-    raw = await call_llm(system, user)
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[1]
-    if raw.endswith("```"):
-        raw = raw.rsplit("```", 1)[0]
-    raw = raw.strip()
+    # max_tokens=4000 car le rédacteur doit recopier toute la liste
+    raw = await call_llm(system, user, max_tokens=4000)
+    raw = nettoyer_json(raw)
 
     try:
         result = json.loads(raw)
-        if "top_offres" not in result:
+        # Sécurité : si le LLM a quand même tronqué, on remet la liste complète
+        if "top_offres" not in result or not result["top_offres"]:
             result["top_offres"] = offres
         if "synthese" not in result:
             result["synthese"] = ""
     except json.JSONDecodeError:
-        print("  ⚠️  JSON invalide retourné par le rédacteur — fallback sur liste brute")
+        print("  ⚠️  JSON invalide retourné par le rédacteur — fallback liste brute")
         result = {"top_offres": offres, "synthese": ""}
 
     return result
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  TEMPLATE EMAIL HTML — Jinja2 (FIX #1 : remplace LLM #3)
+#  TEMPLATE EMAIL HTML — Jinja2
 # ══════════════════════════════════════════════════════════════════════
 
 EMAIL_TEMPLATE = """<!DOCTYPE html>
@@ -320,22 +385,23 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
 <head><meta charset="utf-8"><title>Veille Emploi Data Science</title></head>
 <body style="margin:0;padding:0;background:#f4f7fb;font-family:Arial,sans-serif;">
 
-  <!-- HEADER -->
   <table width="100%" cellpadding="0" cellspacing="0">
     <tr>
       <td align="center" style="padding:30px 20px;">
+
+        <!-- HEADER -->
         <table width="650" cellpadding="0" cellspacing="0"
                style="background:#1F5C99;border-radius:8px 8px 0 0;">
           <tr>
             <td style="padding:30px 35px;">
               <p style="margin:0;color:#ffffff;font-size:13px;opacity:0.8;">
-                🤖 Agent IA de Veille Emploi
+                🤖 Agent IA de Veille Emploi — v3
               </p>
               <h1 style="margin:8px 0 4px;color:#ffffff;font-size:24px;font-weight:700;">
                 🎯 Veille Emploi Data Science
               </h1>
               <p style="margin:0;color:#cce0f5;font-size:13px;">
-                {{ date_str }} · {{ nb_offres }} offre{{ 's' if nb_offres > 1 else '' }} sélectionnée{{ 's' if nb_offres > 1 else '' }}
+                {{ date_str }} · {{ nb_offres }} offre{{ 's' if nb_offres > 1 else '' }}
               </p>
             </td>
           </tr>
@@ -363,7 +429,7 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
             <td style="padding:25px 35px 10px;">
               <p style="margin:0;font-size:13px;font-weight:700;color:#555;
                          text-transform:uppercase;letter-spacing:1px;">
-                🏆 Top Offres
+                🏆 Offres — triées par pertinence
               </p>
             </td>
           </tr>
@@ -377,12 +443,10 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                 <tr>
                   <td style="padding:16px 20px;">
 
-                    <!-- Numéro + titre -->
                     <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:#1F5C99;">
                       {{ loop.index }}. {{ offre.titre }}
                     </p>
 
-                    <!-- Métadonnées -->
                     <p style="margin:0 0 8px;font-size:12px;color:#666;">
                       {% if offre.entreprise and offre.entreprise != 'N/A' %}
                         🏢 {{ offre.entreprise }} &nbsp;|&nbsp;
@@ -395,7 +459,6 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                       {% endif %}
                     </p>
 
-                    <!-- Compétences -->
                     {% if offre.competences %}
                     <p style="margin:0 0 10px;font-size:12px;color:#555;">
                       🔧
@@ -408,7 +471,6 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
                     </p>
                     {% endif %}
 
-                    <!-- Lien -->
                     <a href="{{ offre.url }}"
                        style="display:inline-block;background:#1F5C99;color:#ffffff;
                               font-size:12px;font-weight:600;padding:7px 16px;
@@ -432,7 +494,7 @@ EMAIL_TEMPLATE = """<!DOCTYPE html>
           <tr>
             <td style="padding:18px 35px;text-align:center;">
               <p style="margin:0;color:#aaa;font-size:11px;">
-                Email généré automatiquement par ton Agent IA de Veille Emploi<br>
+                Email généré automatiquement par ton Agent IA de Veille Emploi v3<br>
                 M2 Data Science · {{ date_str }}
               </p>
             </td>
@@ -451,14 +513,14 @@ def generer_html(top_offres: list, synthese: str, date_str: str) -> str:
     template = Template(EMAIL_TEMPLATE)
     return template.render(
         top_offres=top_offres,
-        synthese=synthese if synthese else "Analyse des offres de la semaine.",
+        synthese=synthese if synthese else "Analyse des offres de la semaine de notre systeme de veille Abdou production.",
         date_str=date_str,
         nb_offres=len(top_offres)
     )
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  ENVOI EMAIL
+#  ENVOI EMAIL — Gmail SMTP
 # ══════════════════════════════════════════════════════════════════════
 
 def send_email(subject: str, html_body: str) -> dict:
@@ -490,22 +552,20 @@ async def agent_coordinateur():
     date_str = datetime.now().strftime("%d/%m/%Y")
 
     print("\n" + "═" * 60)
-    print(f"  🤖 AGENT COORDINATEUR v2.0 — {date_str}")
+    print(f"  🤖 AGENT COORDINATEUR v3.0 — {date_str}")
     print("═" * 60)
 
-    # ── Init DB ──────────────────────────────────────────────────────
     init_db()
 
-    # ── ÉTAPE 1 : Recherche Tavily ────────────────────────────────────
-    print("\n[1/4] 🕵️  Agent Chercheur — Recherche en cours...")
-    loop = asyncio.get_event_loop()
+    # ── ÉTAPE 1 : Recherche Tavily — parallèle ────────────────────────
+    print("\n[1/4] 🕵️  Agent Chercheur — Recherche parallèle...")
+    loop = asyncio.get_running_loop()
     tasks = [
         loop.run_in_executor(None, search_jobs, query)
         for query in SEARCH_QUERIES
     ]
     resultats_par_query = await asyncio.gather(*tasks)
     tous_resultats = [r for batch in resultats_par_query for r in batch]
-
     print(f"  📦 {len(tous_resultats)} résultats bruts collectés.")
 
     # ── ÉTAPE 2 : Déduplication ───────────────────────────────────────
@@ -516,12 +576,12 @@ async def agent_coordinateur():
         print("  ℹ️  Aucune nouvelle offre cette semaine. Arrêt.")
         return
 
-    # ── ÉTAPE 3 : Agent Analyste (LLM #1) ────────────────────────────
+    # ── ÉTAPE 3 : Agent Analyste (LLM #1) — chunks de 5 ─────────────
     print("\n[3/4] 📊 Agent Analyste — Extraction structurée (LLM)...")
-    CHUNK = 8  # nb de résultats par appel LLM
+    CHUNK = 5
     offres_extraites = []
     for i in range(0, len(resultats_uniques), CHUNK):
-        chunk = resultats_uniques[i:i+CHUNK]
+        chunk  = resultats_uniques[i:i+CHUNK]
         offres = await agent_analyste(chunk)
         offres_extraites.extend(offres)
         await asyncio.sleep(0.3)
@@ -532,15 +592,19 @@ async def agent_coordinateur():
         print("  ℹ️  Aucune offre pertinente trouvée. Arrêt.")
         return
 
-    # ── ÉTAPE 4 : Agent Rédacteur (LLM #2) ───────────────────────────
-    print("\n[4/4] ✍️  Agent Rédacteur — Sélection & synthèse (LLM)...")
-    rapport = await agent_redacteur(offres_extraites, date_str)
-    top_offres = rapport.get("top_offres", [])
+    # ── Score métier Python — tri déterministe ────────────────────────
+    offres_extraites.sort(key=scorer_offre, reverse=True)
+    print(f"  📊 Offres triées par score métier (CDI > Alternance > Stage / IDF / compétences).")
+
+    # ── ÉTAPE 4 : Agent Rédacteur (LLM #2) — synthèse uniquement ─────
+    print("\n[4/4] ✍️  Agent Rédacteur — Synthèse des tendances (LLM)...")
+    rapport    = await agent_redacteur(offres_extraites, date_str)
+    top_offres = rapport.get("top_offres", offres_extraites)
     synthese   = rapport.get("synthese", "")
-    print(f"  ✅ Top {len(top_offres)} offres sélectionnées.")
+    print(f"  ✅ {len(top_offres)} offres prêtes pour l'email.")
     print(f"\n  📌 Synthèse : {synthese[:200]}...")
 
-    # ── HTML Jinja2 (zéro LLM) ───────────────────────────────────────
+    # ── HTML Jinja2 — zéro LLM ───────────────────────────────────────
     html_body = generer_html(top_offres, synthese, date_str)
 
     # ── Envoi email ───────────────────────────────────────────────────
@@ -550,12 +614,10 @@ async def agent_coordinateur():
 
     if result["status"] == "success":
         print(f"  ✅ Email envoyé avec succès !")
-        # ── Marquer les offres comme vues ─────────────────────────
         for offre in top_offres:
-            marquer_vue(offre.get("url", ""), offre.get("titre", ""))
-        print(f"  💾 {len(top_offres)} offres enregistrées dans l'historique SQLite.")
+            marquer_vue(offre.get("url", ""), offre)
+        print(f"  💾 {len(top_offres)} offres enregistrées dans SQLite.")
     else:
-        # Backup local si email échoue
         backup = f"rapport_{datetime.now().strftime('%Y%m%d_%H%M')}.html"
         with open(backup, "w", encoding="utf-8") as f:
             f.write(html_body)
@@ -594,3 +656,4 @@ if __name__ == "__main__":
         asyncio.run(agent_coordinateur())
     else:
         print("\n👉 Remplis .env avec tes clés API, puis relance : python main.py")
+        
