@@ -179,9 +179,9 @@ def search_jobs(query: str) -> list[dict]:
             search_depth="advanced",
             max_results=5,
             include_domains=[
-                #"linkedin.com/jobs", 
-                #"indeed.fr", "apec.fr",
-                #"welcometothejungle.com", 
+                "linkedin.com/jobs", 
+                "indeed.fr", "apec.fr",
+                "welcometothejungle.com", 
                 "pole-emploi.fr",
                 "cadremploi.fr", "jobteaser.com", "meteojob.com",
                 "service-public.fr", "place-emploi-public.gouv.fr"
