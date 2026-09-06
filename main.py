@@ -58,20 +58,20 @@ MODEL_FALLBACK = "openai/gpt-oss-20b"      # secours si rate limit
 ANNEE = datetime.now().year
 
 SEARCH_QUERIES = [
-    #f"CDI data scientist Paris Île-de-France junior {ANNEE}",
-    #f"CDI data scientist France {ANNEE}",
-    f"alternance data analyst France master 2 {ANNEE}",
-    f"apprenti data analyst France master 2 {ANNEE}",
-    f"apprenti data scientist France master 2 {ANNEE}",
-    f"alternance data scientist France master 2 {ANNEE}",
-    f"alternance Business analyst France master 2 {ANNEE}",
-    f"apprenti Business analyst France master 2 {ANNEE}",
-    #f"chargé études statistiques CDI Paris {ANNEE}",
-   # f"chargé études statistiques CDI France {ANNEE}",
-    #f"data engineer junior offre emploi IDF {ANNEE}",
-    f"alternance data science master 2 France {ANNEE}",
-    f"apprenti data science master 2 France {ANNEE}",
-   # f"CDI NLP machine learning Paris junior {ANNEE}",
+    f"CDI data scientist Paris Île-de-France junior {ANNEE}",
+    f"CDI data scientist France {ANNEE}",
+    f"alternance data analyst France master  {ANNEE}",
+    f"apprenti data analyst France master  {ANNEE}",
+    f"apprenti data scientist France master  {ANNEE}",
+    f"alternance data scientist France master  {ANNEE}",
+    f"alternance Business analyst France master  {ANNEE}",
+    f"apprenti Business analyst France master  {ANNEE}",
+    f"chargé études statistiques CDI Paris {ANNEE}",
+    f"chargé études statistiques CDI France {ANNEE}",
+    f"data engineer junior offre emploi IDF {ANNEE}",
+    f"alternance data science master  France {ANNEE}",
+    f"apprenti data science master  France {ANNEE}",
+    f"CDI NLP machine learning Paris junior {ANNEE}",
 ]
 
 DB_PATH = "historique_offres.db"

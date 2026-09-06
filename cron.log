@@ -1,0 +1,152 @@
+✅ Variables d'environnement : OK
+
+════════════════════════════════════════════════════════════
+  🤖 AGENT COORDINATEUR v3.0 — 29/06/2026
+════════════════════════════════════════════════════════════
+
+[1/4] 🕵️  Agent Chercheur — Recherche parallèle...
+  🔍 alternance data analyst France master 2 2026
+  🔍 alternance data scientist France master 2 2026
+  🔍 alternance data science master 2 France 2026
+  📦 15 résultats bruts collectés.
+
+[2/4] 🧹 Déduplication...
+  🧹 Dédup : 15 résultats → 5 uniques (0 doublons session, 10 déjà vus)
+
+[3/4] 📊 Agent Analyste — Extraction structurée (LLM)...
+  ✅ 5 offres structurées extraites.
+  📊 Offres triées par score métier (CDI > Alternance > Stage / IDF / compétences).
+
+[4/4] ✍️  Agent Rédacteur — Synthèse des tendances (LLM)...
+  ✅ 5 offres prêtes pour l'email.
+
+  📌 Synthèse : Les secteurs qui recrutent le plus sont les services financiers et l'assurance, avec des entreprises comme BNP Paribas et AXA. Les compétences demandées sont principalement Data Scientist et Data Anal...
+
+[📧] Envoi email à badous798@gmail.com...
+  ✅ Email envoyé avec succès !
+  💾 5 offres enregistrées dans SQLite.
+
+════════════════════════════════════════════════════════════
+  🏁 Workflow terminé.
+════════════════════════════════════════════════════════════
+
+python-dotenv could not parse statement starting at line 6
+python-dotenv could not parse statement starting at line 11
+python-dotenv could not parse statement starting at line 13
+✅ Variables d'environnement : OK
+
+════════════════════════════════════════════════════════════
+  🤖 AGENT COORDINATEUR v3.0 — 10/07/2026
+════════════════════════════════════════════════════════════
+
+[1/4] 🕵️  Agent Chercheur — Recherche parallèle...
+  🔍 alternance data analyst France master 2 2026
+  🔍 apprenti data analyst France master 2 2026
+  🔍 apprenti data scientist France master 2 2026
+  🔍 alternance data scientist France master 2 2026
+  🔍 alternance Business analyst France master 2 2026
+  🔍 apprenti Business analyst France master 2 2026
+  🔍 alternance data science master 2 France 2026
+  🔍 apprenti data science master 2 France 2026
+  📦 40 résultats bruts collectés.
+
+[2/4] 🧹 Déduplication...
+  🧹 Dédup : 40 résultats → 17 uniques (5 doublons session, 18 déjà vus)
+
+[3/4] 📊 Agent Analyste — Extraction structurée (LLM)...
+  ✅ 13 offres structurées extraites.
+  📊 Offres triées par score métier (CDI > Alternance > Stage / IDF / compétences).
+
+[4/4] ✍️  Agent Rédacteur — Synthèse des tendances (LLM)...
+  ✅ 13 offres prêtes pour l'email.
+
+  📌 Synthèse : Les secteurs qui recrutent le plus sont les banques, les entreprises de technologie et les groupes industriels. Les compétences demandées sont principalement liées à la data science, au machine learni...
+
+[📧] Envoi email à badous798@gmail.com...
+  ✅ Email envoyé avec succès !
+  💾 13 offres enregistrées dans SQLite.
+
+════════════════════════════════════════════════════════════
+  🏁 Workflow terminé.
+════════════════════════════════════════════════════════════
+
+python-dotenv could not parse statement starting at line 6
+python-dotenv could not parse statement starting at line 11
+python-dotenv could not parse statement starting at line 13
+✅ Variables d'environnement : OK
+
+════════════════════════════════════════════════════════════
+  🤖 AGENT COORDINATEUR v3.0 — 31/07/2026
+════════════════════════════════════════════════════════════
+
+[1/4] 🕵️  Agent Chercheur — Recherche parallèle...
+  🔍 alternance data analyst France master 2 2026
+  🔍 apprenti data analyst France master 2 2026
+  🔍 apprenti data scientist France master 2 2026
+  🔍 alternance data scientist France master 2 2026
+  🔍 alternance Business analyst France master 2 2026
+  🔍 apprenti Business analyst France master 2 2026
+  🔍 alternance data science master 2 France 2026
+  🔍 apprenti data science master 2 France 2026
+  📦 40 résultats bruts collectés.
+
+[2/4] 🧹 Déduplication...
+  🧹 Dédup : 40 résultats → 19 uniques (8 doublons session, 13 déjà vus)
+
+[3/4] 📊 Agent Analyste — Extraction structurée (LLM)...
+  ✅ 15 offres structurées extraites.
+  📊 Offres triées par score métier (CDI > Alternance > Stage / IDF / compétences).
+
+[4/4] ✍️  Agent Rédacteur — Synthèse des tendances (LLM)...
+  ✅ 15 offres prêtes pour l'email.
+
+  📌 Synthèse : Les secteurs qui recrutent le plus sont la finance et l'assurance, avec des entreprises comme Axa France et Edmond de Rothschild. Les compétences les plus demandées sont Data Analyst, Business Analyst...
+
+[📧] Envoi email à badous798@gmail.com...
+  ✅ Email envoyé avec succès !
+  💾 15 offres enregistrées dans SQLite.
+
+════════════════════════════════════════════════════════════
+  🏁 Workflow terminé.
+════════════════════════════════════════════════════════════
+
+python-dotenv could not parse statement starting at line 6
+python-dotenv could not parse statement starting at line 11
+python-dotenv could not parse statement starting at line 13
+✅ Variables d'environnement : OK
+
+════════════════════════════════════════════════════════════
+  🤖 AGENT COORDINATEUR v3.0 — 14/08/2026
+════════════════════════════════════════════════════════════
+
+[1/4] 🕵️  Agent Chercheur — Recherche parallèle...
+  🔍 alternance data analyst France master 2 2026
+  🔍 apprenti data analyst France master 2 2026
+  🔍 apprenti data scientist France master 2 2026
+  🔍 alternance data scientist France master 2 2026
+  🔍 alternance Business analyst France master 2 2026
+  🔍 apprenti Business analyst France master 2 2026
+  🔍 alternance data science master 2 France 2026
+  🔍 apprenti data science master 2 France 2026
+  📦 40 résultats bruts collectés.
+
+[2/4] 🧹 Déduplication...
+  🧹 Dédup : 40 résultats → 26 uniques (12 doublons session, 2 déjà vus)
+
+[3/4] 📊 Agent Analyste — Extraction structurée (LLM)...
+  ✅ 21 offres structurées extraites.
+  📊 Offres triées par score métier (CDI > Alternance > Stage / IDF / compétences).
+
+[4/4] ✍️  Agent Rédacteur — Synthèse des tendances (LLM)...
+  ✅ 21 offres prêtes pour l'email.
+
+  📌 Synthèse : Les secteurs qui recrutent le plus sont la finance, les services et l'industrie. Les compétences demandées sont principalement liées à la data science, l'analyse de données et l'intelligence artificie...
+
+[📧] Envoi email à badous798@gmail.com...
+  ✅ Email envoyé avec succès !
+  💾 21 offres enregistrées dans SQLite.
+
+════════════════════════════════════════════════════════════
+  🏁 Workflow terminé.
+════════════════════════════════════════════════════════════
+
