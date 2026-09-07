@@ -184,7 +184,7 @@ def search_jobs(query: str) -> list[dict]:
                 "welcometothejungle.com", 
                 "pole-emploi.fr",
                 "cadremploi.fr", "jobteaser.com", "meteojob.com",
-                "service-public.fr", "place-emploi-public.gouv.fr"
+                "service-public.fr","francetravail.fr", "place-emploi-public.gouv.fr"
             ]
         )
         return [
